@@ -1,0 +1,1700 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>謝罪会見シミュレーター | 単発バカゲー #01</title>
+<meta name="description" content="角度が、誠意。長押しでお辞儀して離すだけ。謝罪の角度を合わせる単発バカゲー。">
+<meta name="theme-color" content="#12141f">
+<meta property="og:title" content="謝罪会見シミュレーター">
+<meta property="og:description" content="角度が、誠意。長押しでお辞儀して離すだけの謝罪ゲーム。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://natu079.github.io/shazai-kaiken/">
+<meta property="og:image" content="https://natu079.github.io/shazai-kaiken/screenshot.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%2312141f'/%3E%3Ctext x='50' y='72' font-size='60' text-anchor='middle' fill='%23ffd24a'%3E%E8%AC%9D%3C/text%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #08090f;
+  }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: pointer;
+  }
+  #mute {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    padding: 7px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    background: rgba(14, 17, 27, 0.72);
+    color: #ece7da;
+    font: 700 11px/1 ui-monospace, "SFMono-Regular", Menlo, monospace;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  #mute:hover { border-color: rgba(255, 210, 74, 0.7); color: #ffd24a; }
+  #mute.off { color: #83889c; }
+  #mute:focus-visible { outline: 2px solid #ffd24a; outline-offset: 3px; }
+  noscript {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #ece7da;
+    background: #0b0c12;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" role="img" aria-label="謝罪会見シミュレーター。長押しでお辞儀し、離して謝罪の角度を合わせるゲームです。"></canvas>
+<button id="mute" type="button" aria-pressed="false" aria-label="サウンドをオフにする">♪ ON</button>
+<noscript>このゲームはJavaScriptが有効な環境で遊べます。</noscript>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ==========================================================
+     基本設定
+     ========================================================== */
+  const W = 960;
+  const H = 540;
+  const TAU = Math.PI * 2;
+
+  const SANS = '"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic",system-ui,sans-serif';
+  const MONO = 'ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace';
+
+  const C = {
+    ink: '#111420',
+    cream: '#f4efe2',
+    yellow: '#ffd24a',
+    red: '#ff6b6b',
+    green: '#7df0a8',
+    orange: '#ffb86b',
+    muted: '#8b90a6',
+  };
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const muteBtn = document.getElementById('mute');
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+
+  const view = { scale: 1, x: 0, y: 0, dpr: 1 };
+
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    const scale = Math.min(w / W, h / H);
+    view.dpr = dpr;
+    view.scale = scale;
+    view.x = (w - W * scale) / 2;
+    view.y = (h - H * scale) / 2;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ==========================================================
+     データ
+     ========================================================== */
+  const REPORTERS = [
+    'ネット記者',
+    '経済誌の記者',
+    'ワイドショー',
+    '株主代表',
+    '元社員',
+    '通りすがりの人',
+    '海外メディア',
+    '記者A',
+  ];
+
+  const QUESTIONS = [
+    '説明責任は果たせますか？',
+    'まず何を思いましたか？',
+    'いつからそのつもりで？',
+    '社長の給料はいくらですか？',
+    '今の謝罪、浅くないですか？',
+    '目を見て話してください',
+    '反省の色が見えません',
+    'なぜ今まで黙っていた？',
+    'これは謝罪ですか？',
+    '会見、長くないですか？',
+    '角度、足りてます？',
+    'もう一度、心を込めて',
+    '被害者の気持ちは？',
+    'コメントはありますか？',
+  ];
+
+  const TICKER_OK = [
+    '速報：会見は無事に進行 株価は微増',
+    '速報：識者の間で「今のは良かった」',
+    '速報：記者席から拍手 一部でため息',
+    '速報：謝罪は成功 昼食はカツ丼',
+  ];
+  const TICKER_SHALLOW = [
+    '速報：「反省が足りない」とトレンド入り',
+    '速報：会見場に「浅い」の声',
+    '速報：二次会見の可能性 否定できず',
+  ];
+  const TICKER_DEEP = [
+    '速報：深すぎる謝罪に記者も困惑',
+    '速報：「やりすぎ」と専門家',
+    '速報：机が軋んだ音 会場ざわめき',
+  ];
+  const TICKER_CRASH = [
+    '速報：机に激突 会見は一時中断',
+    '速報：救急車の出動はなし',
+    '速報：机の耐久性に称賛の声',
+  ];
+  const TICKER_TIMEOUT = [
+    '速報：無言の時間 会場は静まり返った',
+    '速報：「コメントは？」に沈黙',
+    '速報：会見、まさかの無言',
+  ];
+
+  const AUDIENCE = [
+    { x: 24, y: 494, s: 1.0 },
+    { x: 118, y: 502, s: 1.08 },
+    { x: 212, y: 490, s: 0.94 },
+    { x: 318, y: 506, s: 1.12 },
+    { x: 416, y: 494, s: 1.0 },
+    { x: 520, y: 504, s: 1.06 },
+    { x: 622, y: 490, s: 0.95 },
+    { x: 718, y: 504, s: 1.1 },
+    { x: 816, y: 494, s: 1.0 },
+    { x: 920, y: 502, s: 1.05 },
+  ];
+
+  const BEST_KEY = 'shazai-kaiken-best';
+  const MUTE_KEY = 'shazai-kaiken-muted';
+
+  function safeGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function safeSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* ignore */ }
+  }
+
+  /* ==========================================================
+     状態
+     ========================================================== */
+  const S = {
+    scene: 'title', // title | play | result
+    t: 0,
+    trust: 3,
+    score: 0,
+    best: Number(safeGet(BEST_KEY) || 0) || 0,
+    combo: 0,
+    maxCombo: 0,
+    successCount: 0,
+    level: 1,
+
+    // ラウンド
+    phase: 'idle', // ask | aim | feedback
+    phaseT: 0,
+    angle: 0,
+    bowing: false,
+    holding: false,
+    bowSpeed: 62,
+    targetCenter: 45,
+    targetBand: 12,
+    timeLeft: 0,
+    timeLimit: 7,
+    lastSec: 0,
+    feedDuration: 1.4,
+    reporter: '',
+    question: '',
+    ticker: '速報：緊急会見が始まります',
+
+    result: null,
+    resultAngle: 0,
+
+    // 演出
+    flash: 0,
+    shake: 0,
+    demoAngle: 0,
+    particles: [],
+    floaters: [],
+
+    muted: safeGet(MUTE_KEY) === '1',
+    bestJustSet: false,
+  };
+
+  /* ==========================================================
+     音
+     ========================================================== */
+  let audio = null;
+
+  function ensureAudio() {
+    if (S.muted) return null;
+    try {
+      if (!audio) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audio = new AC();
+      }
+      if (audio.state === 'suspended') audio.resume();
+      return audio;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function tone(freq, dur = 0.12, type = 'square', vol = 0.045, delay = 0, toFreq) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const t0 = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (toFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, toFreq), t0 + dur);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(gain).connect(ac.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.04);
+  }
+
+  const sfx = {
+    start() {
+      tone(392, 0.1, 'square', 0.04, 0);
+      tone(523, 0.12, 'square', 0.04, 0.09);
+      tone(659, 0.16, 'square', 0.04, 0.18);
+    },
+    shot() { tone(1700, 0.035, 'square', 0.02); },
+    ok() {
+      tone(523, 0.08, 'triangle', 0.055);
+      tone(659, 0.08, 'triangle', 0.055, 0.07);
+      tone(784, 0.15, 'triangle', 0.055, 0.14);
+    },
+    perfect() {
+      tone(523, 0.07, 'square', 0.045);
+      tone(659, 0.07, 'square', 0.045, 0.07);
+      tone(784, 0.07, 'square', 0.045, 0.14);
+      tone(1046, 0.22, 'square', 0.045, 0.21);
+    },
+    bad() {
+      tone(220, 0.18, 'sawtooth', 0.05, 0, 140);
+      tone(160, 0.24, 'sawtooth', 0.05, 0.1, 90);
+    },
+    crash() {
+      tone(120, 0.3, 'sawtooth', 0.07, 0, 50);
+      tone(60, 0.35, 'square', 0.06, 0.02, 35);
+    },
+    timeout() {
+      tone(300, 0.15, 'square', 0.04, 0, 220);
+      tone(200, 0.28, 'square', 0.04, 0.15, 140);
+    },
+    tick() { tone(920, 0.05, 'square', 0.018); },
+  };
+
+  function syncMute() {
+    muteBtn.textContent = S.muted ? '♪ OFF' : '♪ ON';
+    muteBtn.classList.toggle('off', S.muted);
+    muteBtn.setAttribute('aria-pressed', String(S.muted));
+    muteBtn.setAttribute('aria-label', S.muted ? 'サウンドをオンにする' : 'サウンドをオフにする');
+  }
+  syncMute();
+  muteBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    S.muted = !S.muted;
+    safeSet(MUTE_KEY, S.muted ? '1' : '0');
+    if (!S.muted) {
+      ensureAudio();
+      tone(660, 0.08, 'square', 0.04);
+    }
+    syncMute();
+  });
+
+  /* ==========================================================
+     ユーティリティ描画
+     ========================================================== */
+  function rr(x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function setFont(size, weight = 700, mono = false) {
+    ctx.font = `${weight} ${size}px ${mono ? MONO : SANS}`;
+  }
+
+  function wrapText(text, maxWidth, maxLines = 2) {
+    const chars = Array.from(text);
+    const lines = [];
+    let line = '';
+    for (const ch of chars) {
+      if (line && ctx.measureText(line + ch).width > maxWidth) {
+        lines.push(line);
+        line = ch;
+      } else {
+        line += ch;
+      }
+    }
+    if (line) lines.push(line);
+    if (lines.length > maxLines) {
+      const clipped = lines.slice(0, maxLines);
+      clipped[maxLines - 1] = clipped[maxLines - 1].slice(0, -1) + '…';
+      return clipped;
+    }
+    return lines;
+  }
+
+  function starPath(x, y, r, points = 5, rot = -Math.PI / 2) {
+    ctx.beginPath();
+    for (let i = 0; i < points * 2; i++) {
+      const radius = i % 2 ? r * 0.45 : r;
+      const a = rot + (i * Math.PI) / points;
+      const px = x + Math.cos(a) * radius;
+      const py = y + Math.sin(a) * radius;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  function heartPath(x, y, s) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * 0.28);
+    ctx.bezierCurveTo(x, y - s * 0.02, x - s * 0.58, y - s * 0.14, x - s * 0.58, y + s * 0.3);
+    ctx.bezierCurveTo(x - s * 0.58, y + s * 0.68, x - s * 0.16, y + s * 0.9, x, y + s * 1.12);
+    ctx.bezierCurveTo(x + s * 0.16, y + s * 0.9, x + s * 0.58, y + s * 0.68, x + s * 0.58, y + s * 0.3);
+    ctx.bezierCurveTo(x + s * 0.58, y - s * 0.14, x, y - s * 0.02, x, y + s * 0.28);
+    ctx.closePath();
+  }
+
+  /* ==========================================================
+     パーティクル・フロート
+     ========================================================== */
+  function spawnBurst(x, y, color, count, spread = 140, type = 'circle') {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, TAU);
+      const sp = rand(40, spread);
+      S.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 50,
+        g: 200,
+        life: rand(0.4, 0.9),
+        max: 0.9,
+        size: rand(2, 5),
+        color,
+        type,
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = S.particles.length - 1; i >= 0; i--) {
+      const p = S.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        S.particles.splice(i, 1);
+        continue;
+      }
+      p.vy += p.g * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+  }
+
+  function drawParticles() {
+    for (const p of S.particles) {
+      const alpha = clamp(p.life / p.max, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = p.color;
+      if (p.type === 'star') {
+        starPath(p.x, p.y, p.size * 1.8);
+        ctx.fill();
+      } else if (p.type === 'line') {
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.025, p.y - p.vy * 0.025);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function updateFloaters(dt) {
+    for (let i = S.floaters.length - 1; i >= 0; i--) {
+      const f = S.floaters[i];
+      f.life -= dt;
+      f.y -= 36 * dt;
+      if (f.life <= 0) S.floaters.splice(i, 1);
+    }
+  }
+
+  function drawFloaters() {
+    for (const f of S.floaters) {
+      ctx.save();
+      ctx.globalAlpha = clamp(f.life / f.max, 0, 1);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      setFont(f.size, 800);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(9, 11, 18, 0.85)';
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+      ctx.restore();
+    }
+  }
+
+  function floatText(text, x, y, color, size) {
+    S.floaters.push({ text, x, y, color, size, life: 1.25, max: 1.25 });
+  }
+
+  /* ==========================================================
+     ゲーム進行
+     ========================================================== */
+  function startGame() {
+    S.scene = 'play';
+    S.trust = 3;
+    S.score = 0;
+    S.combo = 0;
+    S.maxCombo = 0;
+    S.successCount = 0;
+    S.level = 1;
+    S.particles.length = 0;
+    S.floaters.length = 0;
+    S.flash = 0;
+    S.shake = 0;
+    S.holding = false;
+    S.bowing = false;
+    S.bestJustSet = false;
+    S.ticker = '速報：緊急会見が始まりました';
+    S.result = null;
+    S.resultAngle = 0;
+    sfx.start();
+    startRound();
+  }
+
+  function startRound() {
+    S.level = 1 + Math.floor(S.successCount / 2);
+    S.bowSpeed = Math.min(170, 50 + S.level * 12);
+    S.targetBand = Math.max(4, Math.round(13 - S.level * 0.9));
+    S.timeLimit = Math.max(2.6, 7.5 - S.level * 0.45);
+
+    const pool = [30, 45, 60];
+    if (S.level >= 3) pool.push(75);
+    if (S.level >= 5) pool.push(90);
+    if (S.level >= 7) pool.push(20);
+    if (S.level >= 9) pool.push(95);
+
+    const candidates = pool.filter((v) => v !== S.targetCenter);
+    S.targetCenter = pick(candidates.length ? candidates : pool);
+
+    S.reporter = pick(REPORTERS);
+    S.question = pick(QUESTIONS);
+    S.phase = 'ask';
+    S.phaseT = 0;
+    S.angle = 0;
+    S.bowing = false;
+    S.timeLeft = S.timeLimit;
+    S.lastSec = Math.ceil(S.timeLimit);
+    S.result = null;
+    S.resultAngle = 0;
+  }
+
+  function evaluate(reason) {
+    if (S.phase !== 'aim') return;
+
+    S.bowing = false;
+    S.phase = 'feedback';
+    S.phaseT = 0;
+    S.resultAngle = S.angle;
+    S.feedDuration = 1.35;
+
+    const angle = S.angle;
+    const dev = angle - S.targetCenter;
+    let kind;
+    let main;
+    let color;
+
+    if (reason === 'timeout') {
+      kind = 'timeout';
+      main = '無言！';
+      color = C.red;
+    } else if (reason === 'crash' || angle >= 98.5) {
+      kind = 'crash';
+      main = 'ガンッ！';
+      color = C.yellow;
+      S.feedDuration = 1.65;
+    } else if (Math.abs(dev) <= S.targetBand) {
+      kind = Math.abs(dev) <= S.targetBand * 0.4 ? 'perfect' : 'ok';
+      main = kind === 'perfect' ? '完璧な謝罪' : '謝罪成立';
+      color = kind === 'perfect' ? C.yellow : C.green;
+    } else if (dev < 0) {
+      kind = 'shallow';
+      main = '浅い！';
+      color = C.red;
+    } else {
+      kind = 'deep';
+      main = '深すぎ！';
+      color = C.orange;
+    }
+
+    const sub = kind === 'timeout'
+      ? '時間切れ… 記者席がざわめいた'
+      : kind === 'crash'
+        ? `机に激突！ ${angle.toFixed(1)}°`
+        : `${angle.toFixed(1)}° / 目標 ${S.targetCenter}° ±${S.targetBand}°`;
+
+    S.result = { kind, main, sub, color };
+    S.flash = 0.95;
+    sfx.shot();
+
+    if (kind === 'perfect' || kind === 'ok') {
+      S.combo++;
+      S.maxCombo = Math.max(S.maxCombo, S.combo);
+      const gain = (kind === 'perfect' ? 60 : 30) + (S.combo - 1) * 12;
+      S.score += gain;
+      S.successCount++;
+
+      const newLevel = 1 + Math.floor(S.successCount / 2);
+      if (newLevel > S.level) {
+        S.level = newLevel;
+        floatText(`会見 Lv.${newLevel}`, 480, 150, C.yellow, 26);
+      }
+      if (S.combo % 5 === 0 && S.trust < 3) {
+        S.trust++;
+        floatText('信頼回復 +1', 256, 48, C.green, 18);
+      }
+
+      if (kind === 'perfect') sfx.perfect();
+      else sfx.ok();
+
+      for (let i = 0; i < 5; i++) {
+        const au = pick(AUDIENCE);
+        spawnBurst(au.x + 30, au.y - 16, '#fff2b8', 5, 90, 'star');
+      }
+      floatText(`+${gain}`, 774, 300, C.yellow, 30);
+      S.ticker = pick(TICKER_OK);
+    } else {
+      S.trust = Math.max(0, S.trust - 1);
+      S.combo = 0;
+      S.shake = kind === 'crash' ? 1 : 0.55;
+
+      if (kind === 'crash') {
+        sfx.crash();
+        spawnBurst(356, 302, C.yellow, 16, 240, 'star');
+        spawnBurst(356, 302, '#fff6d8', 12, 170, 'line');
+        S.ticker = pick(TICKER_CRASH);
+        floatText('机が耐えた', 720, 318, C.muted, 16);
+      } else {
+        if (kind === 'timeout') {
+          sfx.timeout();
+          S.ticker = pick(TICKER_TIMEOUT);
+        } else {
+          sfx.bad();
+          S.ticker = pick(kind === 'shallow' ? TICKER_SHALLOW : TICKER_DEEP);
+        }
+        spawnBurst(480, 470, C.red, 10, 120, 'circle');
+        floatText('信頼 -1', 256, 48, C.red, 18);
+      }
+    }
+  }
+
+  function endGame() {
+    S.bestJustSet = S.score > S.best;
+    if (S.bestJustSet) {
+      S.best = S.score;
+      safeSet(BEST_KEY, String(S.best));
+    }
+    S.scene = 'result';
+    S.result = null;
+  }
+
+  function rankFor(score) {
+    if (score >= 1200) return '謝罪のカリスマ';
+    if (score >= 700) return '土下座の申し子';
+    if (score >= 350) return '謝罪係';
+    if (score >= 120) return '反省会見デビュー';
+    return '無名の謝罪者';
+  }
+
+  /* ==========================================================
+     入力
+     ========================================================== */
+  function onPress() {
+    S.holding = true;
+    ensureAudio();
+
+    if (S.scene === 'title' || S.scene === 'result') {
+      startGame();
+      S.holding = false;
+      return;
+    }
+    if (S.scene === 'play' && S.phase === 'aim' && !S.bowing) {
+      S.bowing = true;
+    }
+  }
+
+  function onRelease() {
+    S.holding = false;
+    if (S.scene === 'play' && S.phase === 'aim' && S.bowing) {
+      evaluate('release');
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    onPress();
+  });
+  window.addEventListener('pointerup', onRelease);
+  window.addEventListener('pointercancel', onRelease);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.target === muteBtn) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      onPress();
+    } else if (e.code === 'Enter') {
+      e.preventDefault();
+      if (S.scene !== 'play') {
+        ensureAudio();
+        startGame();
+      }
+    } else if (e.code === 'KeyM') {
+      muteBtn.click();
+    } else if (e.code === 'KeyT' && S.scene === 'result') {
+      S.scene = 'title';
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      onRelease();
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    S.holding = false;
+    S.bowing = false;
+  });
+
+  /* ==========================================================
+     更新
+     ========================================================== */
+  function update(dt) {
+    S.t += dt;
+    S.flash = Math.max(0, S.flash - dt * 3.1);
+    S.shake = Math.max(0, S.shake - dt * 2.4);
+    S.demoAngle = 28 + Math.sin(S.t * 1.5) * 24;
+
+    updateParticles(dt);
+    updateFloaters(dt);
+
+    if (S.scene !== 'play') return;
+
+    if (S.phase === 'ask') {
+      S.phaseT += dt;
+      if (S.phaseT > 0.6) {
+        S.phase = 'aim';
+        S.phaseT = 0;
+        S.timeLeft = S.timeLimit;
+        S.lastSec = Math.ceil(S.timeLimit);
+        if (S.holding) S.bowing = true;
+        sfx.shot();
+        S.flash = 0.45;
+      }
+      return;
+    }
+
+    if (S.phase === 'aim') {
+      S.timeLeft -= dt;
+
+      if (S.bowing) {
+        S.angle = Math.min(100, S.angle + S.bowSpeed * dt);
+        if (S.angle >= 100) {
+          evaluate('crash');
+          return;
+        }
+      } else {
+        S.angle = Math.max(0, S.angle - 220 * dt);
+      }
+
+      const sec = Math.ceil(S.timeLeft);
+      if (sec !== S.lastSec) {
+        S.lastSec = sec;
+        if (sec <= 3 && sec > 0) sfx.tick();
+      }
+
+      if (S.timeLeft <= 0) {
+        evaluate('timeout');
+      }
+      return;
+    }
+
+    if (S.phase === 'feedback') {
+      S.phaseT += dt;
+      if (S.phaseT > S.feedDuration) {
+        if (S.trust <= 0) endGame();
+        else startRound();
+      }
+    }
+  }
+
+  /* ==========================================================
+     描画: 背景
+     ========================================================== */
+  function drawRoom() {
+    const wall = ctx.createLinearGradient(0, 0, 0, 430);
+    wall.addColorStop(0, '#252a42');
+    wall.addColorStop(0.65, '#1d2033');
+    wall.addColorStop(1, '#151724');
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, W, 430);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+    ctx.lineWidth = 2;
+    for (let x = 96; x < W; x += 128) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 430);
+      ctx.stroke();
+    }
+
+    const floor = ctx.createLinearGradient(0, 430, 0, H);
+    floor.addColorStop(0, '#1a1d2b');
+    floor.addColorStop(1, '#0d0f16');
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 430, W, H - 430);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 2;
+    for (let i = -4; i <= 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(480 + i * 70, 430);
+      ctx.lineTo(480 + i * 190, H);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(500, 474, 190, 20, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    setFont(170, 900);
+    ctx.fillStyle = 'rgba(244,239,226,0.05)';
+    ctx.fillText('謝罪', 480, 192);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawBeam(140 + Math.sin(S.t * 0.4) * 22, 0, 330, 470, 'rgba(255,238,190,0.07)');
+    drawBeam(820 + Math.cos(S.t * 0.35) * 22, 0, 630, 470, 'rgba(200,225,255,0.055)');
+    ctx.restore();
+
+    ctx.fillStyle = '#11131e';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(90, 0);
+    ctx.lineTo(52, 470);
+    ctx.lineTo(0, 470);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(W, 0);
+    ctx.lineTo(W - 90, 0);
+    ctx.lineTo(W - 52, 470);
+    ctx.lineTo(W, 470);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawBeam(x, y, spread, bottom, color) {
+    const g = ctx.createLinearGradient(x, y, x + spread * 0.5, bottom);
+    g.addColorStop(0, color);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x - 34, y);
+    ctx.lineTo(x + 34, y);
+    ctx.lineTo(x + spread + 130, bottom);
+    ctx.lineTo(x + spread - 130, bottom);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /* ==========================================================
+     描画: 演者
+     ========================================================== */
+  function drawSpeaker(angle) {
+    const hipX = 505;
+    const hipY = 320;
+    const rad = (-angle * Math.PI) / 180;
+
+    ctx.save();
+    ctx.translate(hipX, hipY);
+    ctx.rotate(rad);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 後ろ腕
+    ctx.strokeStyle = '#31405f';
+    ctx.lineWidth = 17;
+    ctx.beginPath();
+    ctx.moveTo(24, -100);
+    ctx.quadraticCurveTo(42, -66, 35, -30);
+    ctx.stroke();
+
+    // 胴体
+    ctx.fillStyle = '#3d4e78';
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 4;
+    rr(-38, -120, 76, 122, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    // シャツ
+    ctx.fillStyle = '#f2ede0';
+    ctx.beginPath();
+    ctx.moveTo(-14, -118);
+    ctx.lineTo(14, -118);
+    ctx.lineTo(0, -78);
+    ctx.closePath();
+    ctx.fill();
+
+    // ネクタイ
+    ctx.fillStyle = '#e0574d';
+    ctx.beginPath();
+    ctx.moveTo(0, -106);
+    ctx.lineTo(9, -94);
+    ctx.lineTo(0, -58);
+    ctx.lineTo(-9, -94);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 襟
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-16, -118);
+    ctx.lineTo(-2, -96);
+    ctx.moveTo(16, -118);
+    ctx.lineTo(2, -96);
+    ctx.stroke();
+
+    // 前腕
+    ctx.strokeStyle = '#45587f';
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.moveTo(-30, -104);
+    ctx.quadraticCurveTo(-52, -70, -46, -30);
+    ctx.stroke();
+    ctx.fillStyle = '#efc49a';
+    ctx.beginPath();
+    ctx.arc(-46, -26, 9, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // 首
+    ctx.fillStyle = '#efc49a';
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 3.5;
+    rr(-9, -136, 18, 24, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // 頭
+    ctx.beginPath();
+    ctx.arc(0, -154, 35, 0, TAU);
+    ctx.fillStyle = '#f0c49a';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = C.ink;
+    ctx.stroke();
+
+    // 耳
+    ctx.beginPath();
+    ctx.arc(12, -152, 8, 0, TAU);
+    ctx.fillStyle = '#e7b88d';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = C.ink;
+    ctx.stroke();
+
+    // 髪
+    ctx.fillStyle = '#241c1a';
+    ctx.beginPath();
+    ctx.moveTo(-31, -171);
+    ctx.quadraticCurveTo(-14, -198, 20, -185);
+    ctx.quadraticCurveTo(42, -176, 30, -146);
+    ctx.lineTo(22, -156);
+    ctx.quadraticCurveTo(6, -180, -30, -171);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(22, -162, 8, 18);
+
+    // メガネ
+    ctx.strokeStyle = '#1a1a22';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(-15, -157, 10, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-5, -159);
+    ctx.lineTo(4, -160);
+    ctx.stroke();
+
+    // 目
+    ctx.fillStyle = '#1a1a22';
+    ctx.beginPath();
+    ctx.arc(-17, -157, 2.6, 0, TAU);
+    ctx.fill();
+
+    // 眉
+    ctx.beginPath();
+    ctx.moveTo(-26, -172);
+    ctx.quadraticCurveTo(-16, -178, -7, -172);
+    ctx.stroke();
+
+    // 鼻
+    ctx.fillStyle = '#e7b88d';
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-31, -160);
+    ctx.lineTo(-44, -152);
+    ctx.lineTo(-30, -147);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 口
+    ctx.strokeStyle = '#8a3b3b';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-30, -137);
+    ctx.quadraticCurveTo(-24, -133, -19, -138);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 汗
+    if (S.scene === 'play' && S.phase === 'aim' && S.timeLeft < 2.4) {
+      const hx = hipX - 154 * Math.sin((angle * Math.PI) / 180);
+      const hy = hipY - 154 * Math.cos((angle * Math.PI) / 180);
+      ctx.save();
+      ctx.fillStyle = '#8fd6ff';
+      ctx.strokeStyle = '#1c5c80';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(hx - 27, hy - 32, 5, 8, 0.3, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* ==========================================================
+     描画: 演台・記者席
+     ========================================================== */
+  function drawDesk(showPlate = true) {
+    ctx.fillStyle = '#8a5a34';
+    ctx.strokeStyle = '#24150d';
+    ctx.lineWidth = 4;
+    rr(318, 326, 344, 20, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    const g = ctx.createLinearGradient(0, 340, 0, 500);
+    g.addColorStop(0, '#73482a');
+    g.addColorStop(1, '#432715');
+    ctx.fillStyle = g;
+    rr(330, 340, 320, 150, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 2;
+    rr(346, 354, 288, 122, 10);
+    ctx.stroke();
+
+    if (showPlate) {
+      ctx.fillStyle = '#d9c27c';
+      ctx.strokeStyle = '#24150d';
+      ctx.lineWidth = 3;
+      rr(442, 372, 96, 34, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#2a1a10';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      setFont(20, 900);
+      ctx.fillText('謝罪', 490, 390);
+    }
+
+    // マイク
+    ctx.strokeStyle = '#c9ccd8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(616, 330);
+    ctx.lineTo(602, 284);
+    ctx.stroke();
+    ctx.fillStyle = '#232633';
+    ctx.beginPath();
+    ctx.ellipse(600, 274, 13, 17, -0.35, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#3b3f52';
+    ctx.beginPath();
+    ctx.ellipse(614, 332, 16, 5, 0, 0, TAU);
+    ctx.fill();
+  }
+
+  function drawAudience() {
+    for (let i = 0; i < AUDIENCE.length; i++) {
+      const a = AUDIENCE[i];
+      const bob = Math.sin(S.t * 1.6 + i * 1.7) * 1.6;
+      const y = a.y + bob;
+
+      ctx.fillStyle = i % 2 ? '#0c0e16' : '#0f1119';
+      ctx.beginPath();
+      ctx.ellipse(a.x, y + 28, 54 * a.s, 40 * a.s, 0, Math.PI, TAU);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(a.x, y - 12, 21 * a.s, 0, TAU);
+      ctx.fill();
+
+      const cx = a.x + 30 * a.s;
+      const cy = y - 12;
+      ctx.fillStyle = '#05060a';
+      rr(cx, cy, 32 * a.s, 23 * a.s, 4);
+      ctx.fill();
+      ctx.fillStyle = '#1b2230';
+      ctx.beginPath();
+      ctx.arc(cx + 9, cy + 12 * a.s, 8 * a.s, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#3b4a66';
+      ctx.beginPath();
+      ctx.arc(cx + 9, cy + 12 * a.s, 4.5 * a.s, 0, TAU);
+      ctx.fill();
+
+      if (S.flash > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = S.flash * 0.8;
+        ctx.fillStyle = '#fff6d0';
+        starPath(cx + 9, cy + 4, 11 * a.s, 4, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  /* ==========================================================
+     描画: HUD
+     ========================================================== */
+  function drawHearts() {
+    for (let i = 0; i < 3; i++) {
+      const x = 42 + i * 40;
+      const y = 22;
+      ctx.save();
+      heartPath(x, y, 18);
+      if (i < S.trust) {
+        ctx.fillStyle = '#ff5d6c';
+        ctx.fill();
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.beginPath();
+        ctx.ellipse(x - 5, y + 8, 3.2, 4.6, -0.5, 0, TAU);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    setFont(12, 800);
+    ctx.fillStyle = 'rgba(139,144,166,0.95)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('信頼', 164, 38);
+  }
+
+  function drawScore() {
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    setFont(11, 700);
+    ctx.fillStyle = 'rgba(139,144,166,0.9)';
+    ctx.fillText('謝罪ポイント', 838, 24);
+
+    setFont(28, 800, true);
+    ctx.fillStyle = C.cream;
+    ctx.fillText(String(S.score).padStart(5, '0'), 838, 54);
+
+    setFont(12, 800);
+    ctx.fillStyle = C.yellow;
+    ctx.fillText(`会見 Lv.${S.level}`, 838, 74);
+  }
+
+  function drawCombo() {
+    if (S.combo < 2) return;
+    const pop = 1 + 0.05 * Math.sin(S.t * 9);
+    ctx.save();
+    ctx.translate(480, 38);
+    ctx.scale(pop, pop);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    setFont(22, 900);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(9,11,18,0.75)';
+    ctx.strokeText(`COMBO ×${S.combo}`, 0, 0);
+    ctx.fillStyle = C.yellow;
+    ctx.fillText(`COMBO ×${S.combo}`, 0, 0);
+    ctx.restore();
+  }
+
+  function drawBubble() {
+    const bx = 28;
+    const by = 62;
+    const bw = 396;
+    const bh = 128;
+
+    ctx.fillStyle = C.cream;
+    ctx.beginPath();
+    ctx.moveTo(bx + 44, by + bh - 8);
+    ctx.lineTo(bx + 14, by + bh + 30);
+    ctx.lineTo(bx + 96, by + bh - 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = C.cream;
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 4;
+    rr(bx, by, bw, bh, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    setFont(13, 800);
+    const tagW = ctx.measureText(S.reporter).width + 26;
+    ctx.fillStyle = C.ink;
+    rr(bx + 16, by - 14, tagW, 26, 13);
+    ctx.fill();
+    ctx.fillStyle = C.cream;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(S.reporter, bx + 29, by - 1);
+
+    ctx.fillStyle = '#171a27';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    setFont(20, 800);
+    const lines = wrapText(S.question, bw - 52, 2);
+    lines.forEach((line, i) => ctx.fillText(line, bx + 26, by + 46 + i * 27));
+
+    setFont(15, 800);
+    ctx.fillStyle = '#b3422f';
+    ctx.fillText(`目標 ${S.targetCenter}° ±${S.targetBand}°`, bx + 26, by + 104);
+
+    const tx = bx + 26;
+    const ty = by + 112;
+    const tw = bw - 52;
+    ctx.fillStyle = 'rgba(17,20,32,0.14)';
+    rr(tx, ty, tw, 8, 4);
+    ctx.fill();
+
+    const ratio = clamp(S.timeLeft / Math.max(0.01, S.timeLimit), 0, 1);
+    const col = ratio > 0.5 ? '#2f9e6b' : ratio > 0.25 ? '#d8a12a' : '#d84848';
+    ctx.fillStyle = col;
+    rr(tx, ty, Math.max(2, tw * ratio), 8, 4);
+    ctx.fill();
+  }
+
+  function drawGauge() {
+    const gx = 904;
+    const gy = 128;
+    const gw = 30;
+    const gh = 280;
+
+    ctx.fillStyle = 'rgba(10,12,20,0.65)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 2;
+    rr(gx - 10, gy - 14, gw + 20, gh + 28, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    const toY = (v) => gy + gh - (clamp(v, 0, 100) / 100) * gh;
+
+    for (let v = 0; v <= 100; v += 10) {
+      const y = toY(v);
+      const long = v % 50 === 0;
+      ctx.strokeStyle = long ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = long ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(gx - 6, y);
+      ctx.lineTo(gx + (long ? 10 : 4), y);
+      ctx.stroke();
+    }
+
+    const bandTop = toY(S.targetCenter + S.targetBand);
+    const bandBottom = toY(S.targetCenter - S.targetBand);
+    ctx.fillStyle = 'rgba(255,210,74,0.30)';
+    ctx.fillRect(gx, bandTop, gw, Math.max(4, bandBottom - bandTop));
+
+    const cy = toY(S.targetCenter);
+    ctx.strokeStyle = 'rgba(255,210,74,0.9)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(gx - 2, cy);
+    ctx.lineTo(gx + gw + 2, cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const y = toY(S.angle);
+    const inBand = Math.abs(S.angle - S.targetCenter) <= S.targetBand;
+    const needleCol = S.phase === 'aim' ? (inBand ? C.green : '#ff8a7a') : C.cream;
+
+    ctx.strokeStyle = needleCol;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(gx - 8, y);
+    ctx.lineTo(gx + gw + 6, y);
+    ctx.stroke();
+    ctx.fillStyle = needleCol;
+    ctx.beginPath();
+    ctx.moveTo(gx + gw + 14, y);
+    ctx.lineTo(gx + gw + 4, y - 6);
+    ctx.lineTo(gx + gw + 4, y + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    setFont(12, 700);
+    ctx.fillStyle = 'rgba(139,144,166,0.95)';
+    ctx.fillText('角度', gx - 18, gy + gh / 2 - 16);
+
+    setFont(26, 800, true);
+    ctx.fillStyle = needleCol;
+    ctx.fillText(`${S.angle.toFixed(1)}°`, gx - 18, gy + gh / 2 + 10);
+
+    setFont(14, 800);
+    ctx.fillStyle = C.yellow;
+    ctx.fillText(`目標 ${S.targetCenter}°`, gx + gw + 4, gy - 24);
+    setFont(11, 700);
+    ctx.fillStyle = 'rgba(139,144,166,0.9)';
+    ctx.fillText(`±${S.targetBand}°`, gx + gw + 4, gy - 8);
+
+    setFont(9, 800);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.textAlign = 'center';
+    ctx.fillText('0°', gx + gw / 2, gy + gh - 5);
+    ctx.fillText('100°', gx + gw / 2, gy + 11);
+  }
+
+  function drawTicker() {
+    ctx.fillStyle = '#0a0c13';
+    ctx.fillRect(0, 506, W, 34);
+    ctx.fillStyle = 'rgba(255,210,74,0.18)';
+    ctx.fillRect(0, 506, W, 2);
+
+    ctx.fillStyle = '#d84848';
+    rr(10, 512, 54, 22, 6);
+    ctx.fill();
+    setFont(12, 900);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LIVE', 37, 524);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(76, 508, 872, 30);
+    ctx.clip();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    setFont(15, 700);
+    ctx.fillStyle = '#d9d4c6';
+    ctx.fillText(S.ticker, 84, 525);
+    ctx.restore();
+  }
+
+  function drawDanger() {
+    let intensity = 0;
+    if (S.phase === 'aim' && S.timeLeft < 1.6) {
+      intensity = ((1.6 - S.timeLeft) / 1.6) * (0.5 + 0.5 * Math.sin(S.t * 18));
+    }
+    if (S.trust === 1) {
+      intensity = Math.max(intensity, 0.18 + 0.1 * Math.sin(S.t * 3));
+    }
+    if (intensity <= 0.01) return;
+
+    const g = ctx.createRadialGradient(480, 270, 230, 480, 270, 600);
+    g.addColorStop(0, 'rgba(255,60,60,0)');
+    g.addColorStop(1, `rgba(255,50,50,${0.5 * intensity})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawVignette() {
+    const g = ctx.createRadialGradient(480, 270, 190, 480, 270, 620);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.5)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawFeedback() {
+    if (S.phase !== 'feedback' || !S.result) return;
+
+    const age = S.phaseT;
+    const pop = 0.9 + 0.1 * easeOut(clamp(age / 0.16, 0, 1));
+
+    ctx.save();
+    ctx.globalAlpha = clamp(age / 0.08, 0, 1);
+    ctx.translate(480, 398);
+    ctx.scale(pop, pop);
+    ctx.fillStyle = 'rgba(9,11,18,0.86)';
+    ctx.strokeStyle = S.result.color;
+    ctx.lineWidth = 4;
+    rr(-236, -54, 472, 108, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    setFont(44, 800);
+    ctx.fillStyle = S.result.color;
+    ctx.fillText(S.result.main, 0, 6);
+
+    setFont(15, 700);
+    ctx.fillStyle = '#d9d4c6';
+    ctx.fillText(S.result.sub, 0, 38);
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    drawHearts();
+    drawScore();
+    drawCombo();
+    drawBubble();
+    drawGauge();
+    drawTicker();
+  }
+
+  /* ==========================================================
+     描画: タイトル・リザルト
+     ========================================================== */
+  function drawTitle() {
+    ctx.fillStyle = 'rgba(8,9,15,0.78)';
+    ctx.fillRect(0, 0, W, H);
+
+    const fade = ctx.createLinearGradient(0, 296, 0, H);
+    fade.addColorStop(0, 'rgba(8,9,15,0)');
+    fade.addColorStop(0.5, 'rgba(8,9,15,0.55)');
+    fade.addColorStop(1, 'rgba(8,9,15,0.88)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 296, W, H - 296);
+
+    ctx.fillStyle = 'rgba(255,210,74,0.85)';
+    ctx.fillRect(0, 58, W, 2);
+    ctx.fillRect(0, 486, W, 2);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    setFont(13, 800);
+    ctx.fillStyle = 'rgba(255,210,74,0.9)';
+    ctx.fillText('単発バカゲー #01', 480, 96);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    setFont(86, 900);
+    ctx.fillStyle = C.cream;
+    ctx.fillText('謝罪会見', 480, 196);
+    ctx.restore();
+
+    setFont(42, 900);
+    ctx.fillStyle = C.yellow;
+    ctx.fillText('シミュレーター', 480, 246);
+
+    setFont(18, 700);
+    ctx.fillStyle = 'rgba(217,212,198,0.9)';
+    ctx.fillText('角度が、誠意。', 480, 292);
+
+    ctx.save();
+    ctx.translate(762, 150);
+    ctx.rotate(-0.16);
+    ctx.strokeStyle = 'rgba(224,87,77,0.9)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, TAU);
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 46, 0, TAU);
+    ctx.stroke();
+    setFont(54, 900);
+    ctx.fillStyle = 'rgba(224,87,77,0.95)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('謝', 0, 4);
+    ctx.restore();
+
+    const pulse = 0.5 + 0.5 * Math.sin(S.t * 3.2);
+    ctx.fillStyle = `rgba(255,210,74,${0.05 + 0.05 * pulse})`;
+    ctx.strokeStyle = `rgba(255,210,74,${0.55 + 0.35 * pulse})`;
+    ctx.lineWidth = 3;
+    rr(312, 330, 336, 58, 29);
+    ctx.fill();
+    ctx.stroke();
+
+    setFont(22, 800);
+    ctx.fillStyle = C.cream;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SPACE / タップで開始', 480, 360);
+
+    ctx.textBaseline = 'alphabetic';
+    setFont(15, 700);
+    ctx.fillStyle = 'rgba(217,212,198,0.8)';
+    ctx.fillText('長押しでお辞儀 → 離して謝罪', 480, 424);
+    setFont(12, 700);
+    ctx.fillStyle = 'rgba(139,144,166,0.9)';
+    ctx.fillText('M: サウンド ON/OFF', 480, 446);
+
+    if (S.best > 0) {
+      setFont(14, 800);
+      ctx.fillStyle = C.yellow;
+      ctx.fillText(`自己ベスト ${S.best} 点`, 480, 478);
+    }
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  function drawResult() {
+    ctx.fillStyle = 'rgba(8,9,15,0.66)';
+    ctx.fillRect(0, 0, W, H);
+
+    const x = 214;
+    const y = 58;
+    const w = 532;
+    const h = 414;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 30;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = '#1a1e2e';
+    ctx.strokeStyle = C.yellow;
+    ctx.lineWidth = 4;
+    rr(x, y, w, h, 26);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    rr(x + 12, y + 12, w - 24, h - 24, 18);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    setFont(11, 800);
+    ctx.fillStyle = 'rgba(139,144,166,0.95)';
+    ctx.fillText('P R E S S   C O N F E R E N C E   R E S U L T', 480, 102);
+
+    setFont(40, 900);
+    ctx.fillStyle = C.cream;
+    ctx.fillText('会見終了', 480, 152);
+
+    setFont(25, 900);
+    ctx.fillStyle = C.yellow;
+    ctx.fillText(rankFor(S.score), 480, 196);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 64, 220);
+    ctx.lineTo(x + w - 64, 220);
+    ctx.stroke();
+
+    setFont(13, 800);
+    ctx.fillStyle = 'rgba(139,144,166,0.9)';
+    ctx.fillText('謝罪ポイント', 480, 250);
+
+    setFont(56, 900, true);
+    ctx.fillStyle = C.cream;
+    ctx.textAlign = 'right';
+    ctx.fillText(String(S.score), 474, 312);
+    setFont(20, 800);
+    ctx.fillStyle = C.yellow;
+    ctx.textAlign = 'left';
+    ctx.fillText('点', 486, 310);
+
+    setFont(15, 700);
+    ctx.fillStyle = '#d9d4c6';
+    ctx.fillText(`成功 ${S.successCount} 回   /   最大コンボ ${S.maxCombo}   /   Lv.${S.level}`, 480, 348);
+
+    setFont(14, 700);
+    ctx.fillStyle = 'rgba(139,144,166,0.95)';
+    ctx.fillText(`自己ベスト ${S.best} 点`, 480, 378);
+
+    if (S.bestJustSet) {
+      ctx.save();
+      ctx.translate(640, 366);
+      ctx.rotate(-0.12);
+      ctx.fillStyle = '#d84848';
+      rr(-44, -13, 88, 26, 6);
+      ctx.fill();
+      setFont(11, 900);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('NEW BEST', 0, 1);
+      ctx.restore();
+    }
+
+    const pulse = 0.5 + 0.5 * Math.sin(S.t * 3.2);
+    setFont(18, 800);
+    ctx.fillStyle = `rgba(255,210,74,${0.55 + 0.45 * pulse})`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('SPACE / タップでもう一度', 480, 432);
+
+    setFont(11, 700);
+    ctx.fillStyle = 'rgba(139,144,166,0.85)';
+    ctx.fillText('T: タイトルへ', 480, 454);
+  }
+
+  /* ==========================================================
+     メインループ
+     ========================================================== */
+  function render() {
+    const shakeX = (Math.random() * 2 - 1) * S.shake * 9;
+    const shakeY = (Math.random() * 2 - 1) * S.shake * 9;
+
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.fillStyle = '#08090f';
+    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+    ctx.save();
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.scale, view.scale);
+
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+    drawRoom();
+
+    const angle = S.scene === 'play' ? S.angle : S.resultAngle || 0;
+    drawSpeaker(angle);
+    drawDesk(S.scene !== 'title');
+    drawAudience();
+    ctx.restore();
+
+    drawVignette();
+    if (S.scene === 'play') drawDanger();
+
+    if (S.scene === 'play') {
+      drawHUD();
+      drawFeedback();
+      drawFloaters();
+      drawParticles();
+    } else if (S.scene === 'title') {
+      drawTitle();
+    } else if (S.scene === 'result') {
+      drawResult();
+    }
+
+    if (S.flash > 0.001) {
+      ctx.fillStyle = `rgba(255,250,235,${0.28 * S.flash})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.restore();
+
+    if (window.innerHeight > window.innerWidth && view.y > 36) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      setFont(12, 700);
+      ctx.fillStyle = 'rgba(200,196,184,0.55)';
+      ctx.fillText('スマホは横向きにすると大きく遊べます', window.innerWidth / 2, view.y / 2);
+    }
+  }
+
+  // 開発用フック（#debug を付けたときだけ公開）
+  if (location.hash === '#debug') window.__shazai = S;
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
